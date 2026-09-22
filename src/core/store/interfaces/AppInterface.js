@@ -551,16 +551,7 @@ class AppInterface extends BaseInterface {
         // Re-evaluated on every load so a prompt (or a failed-merge notice) left
         // over from an earlier load does not outlive the models it referred to.
         let cbm = new CallbackMerger(files.length, (aggSuccess) => {
-            const pair = findMergeablePair(app);
-            intf.dispatch({
-                type: 'set',
-                key: 'app_merge_prompt',
-                value: pair ? {
-                    modelA: pair[0],
-                    modelB: pair[1],
-                    mergedName: getMergedModelName(pair[0], pair[1], app._models?.[pair[0]], app._models?.[pair[1]])
-                } : null
-            });
+            intf.updateMergePrompt();
             if (cback) {
                 cback(aggSuccess);
             }
@@ -605,6 +596,63 @@ class AppInterface extends BaseInterface {
         }
 
         Array.from(files).forEach(parseOne);
+    }
+
+    updateMergePrompt() {
+        const app = this.viewer;
+        const pair = findMergeablePair(app);
+        this.dispatch({
+            type: 'set',
+            key: 'app_merge_prompt',
+            value: pair ? {
+                modelA: pair[0],
+                modelB: pair[1],
+                mergedName: getMergedModelName(pair[0], pair[1],
+                    app._models?.[pair[0]], app._models?.[pair[1]])
+            } : null   // always reset — never leave a stale prompt
+        });
+    }
+
+    /**
+     * Load a model from in-memory text (remote fetch or postMessage).
+     * Non-destructive: existing models stay loaded; CrystVis auto-suffixes
+     * duplicate names. Returns a uniform result object.
+     *
+     * @returns {{ success: boolean, modelName?: string, error?: string }}
+     */
+    loadFromText(text, name = 'model', extension = 'magres', customParams = null) {
+        if (!this.initialised) {
+            return { success: false, error: 'Viewer not initialised' };
+        }
+
+        const app = this.viewer;
+        const params = customParams ?? {
+            supercell: [3, 3, 3],
+            molecularCrystal: this.loadAsMol,
+            useNMRActiveIsotopes: this.useNMRIsotopes,
+            vdwScaling: this.vdwScaling
+        };
+
+        // loadModels does NOT throw on parse errors — it returns a status map
+        // { [assignedName]: 0 | errorString } (0 = success). It only throws if
+        // the instance is disposed, which cannot happen while initialised.
+        const status = app.loadModels(text, extension, name, params);
+
+        let loadedName = null;
+        let firstError = null;
+        Object.entries(status ?? {}).forEach(([n, v]) => {
+            if (v === 0) loadedName = loadedName ?? n;
+            else firstError = firstError ?? String(v);
+        });
+
+        if (loadedName) {
+            this.display(loadedName);
+        }
+        this.updateMergePrompt();
+
+        return loadedName
+            ? { success: true, modelName: loadedName }
+            : { success: false, error: firstError ?? 'Unknown load error' };
     }
 
     display(m) {

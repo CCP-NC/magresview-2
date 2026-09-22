@@ -59,6 +59,66 @@ To control this behaviour, open the **Load file** sidebar and click **Privacy se
 Alternatively, opening MagresView in your browser's **private/incognito window** prevents any session data from being saved to disk at all — the data is discarded as soon as the window is closed.
 
 ---
+### Loading External Payloads
+
+MagresView 2 supports loading structure and NMR files directly from external services (such as NOMAD Oasis, repositories, or host web pages) via two channels:
+
+#### Option A — URL Query Parameter
+
+Pass a direct URL to a structure file using the `url` parameter:
+
+```
+https://ccpnc.github.io/magresview-2/?url=https://host/file.magres&name=ethanol&format=magres
+```
+
+- `url` (required): URL of the structure file to fetch.
+- `name` (optional): Display name for the loaded model (sanitised, defaults to filename or `remote_model`).
+- `format` / `extension` (optional): File format extension (`magres`, `cif`, `cell`, `xyz`, `extxyz`). If omitted, derived from the URL pathname.
+
+**Requirements for Option A:**
+- The source file host **must serve CORS headers** permitting requests from the browser origin.
+- The server **must not redirect** (redirects are refused for defense-in-depth; pre-resolve signed or download URLs host-side).
+- File size is capped at 50 MB.
+- Requests to localhost or private network ranges are blocked by default. Self-hosted or development builds can set `VITE_ALLOW_PRIVATE_NETWORK=true` to permit private network fetches.
+
+#### Option B — postMessage API (iframe or popup)
+
+Host pages embedding MagresView in an `<iframe>` or opening it in a popup (`window.open`) can transfer file text directly across window boundaries without requiring CORS:
+
+1. **Wait for ready handshake:** Upon initialising, MagresView announces itself to its host (`window.opener` or `window.parent`):
+   ```javascript
+   window.addEventListener('message', (event) => {
+       if (event.data?.type === 'MAGRESVIEW_READY') {
+           // MagresView 2 is ready to receive payloads
+       }
+   });
+   ```
+2. **Send payload:** Post a `MAGRESVIEW_LOAD` message:
+   ```javascript
+   targetWindow.postMessage({
+       type: 'MAGRESVIEW_LOAD',
+       text: magresFileContentString,
+       name: 'ethanol',          // optional model name
+       extension: 'magres'       // 'magres' | 'cif' | 'cell' | 'xyz' | 'extxyz'
+   }, '*');
+   ```
+
+**Security & Origin Filtering:**
+- Payload text is strictly parsed by CrystVis and never executed.
+- Size limit is 50,000,000 characters (UTF-16 code units).
+- Outbound handshake messages carry no user state, model data, or storage contents.
+- By default, incoming messages from any origin are accepted (`*`). Deployments desiring a closed system can restrict allowed origins at build time via `VITE_ALLOWED_MESSAGE_ORIGINS=https://nomad-lab.eu,https://oasis.example.ac.uk`.
+
+#### Deployment & Security Headers (Self-Hosting)
+
+MagresView 2 deployed to GitHub Pages is served without custom HTTP response headers. For institutional self-hosted deployments (such as STFC/CCP-NC or institutional Oasis instances), the following response headers are recommended:
+
+```http
+Content-Security-Policy: frame-ancestors 'self' https://nomad-lab.eu https://*.nomad-lab.eu <oasis-domains>;
+Referrer-Policy: strict-origin-when-cross-origin
+```
+
+---
 ### Developers
 
 Check out `docs/DevArchitecture.md` for an explanation of the structure of the software and conventions to adopt.
