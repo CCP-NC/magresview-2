@@ -39,7 +39,7 @@ The flow of the process can be described as follows:
 2. interactions with the **magresStore** are always mediated through various interfaces. The important thing is that keeping these separated allows Redux to perform its magic, thus only updating components that use certain parts of the state, and not all the others (otherwise even simply unchecking a box would re-render pretty much the entire page!). The interfaces are provided through hooks like useAppInterface, useMSInterface etc., which return the relevant instance. Interfaces are meant to simply provide methods and setters/getters to access certain parts of the state in a more intuitive way. It's important that the interfaces never hold state on their own: they only provide method that read or dispatch to the state of the **magresStore**;
 3. the **AppInterface** in particular is used to initialise the **CrystVis** app, from library `crystvis.js`, which handles the low level loading and rendering of atomic structures;
 4. the **CrystVis** app communicates with the rest of the app in two ways: through the canvas `mv-appwindow`, to which it renders the 3D model and from which it can receive input in the form of callbacks (e.g. a user clicks on an atom), and through the interfaces, which can set its parameters and read its data, or be the target for specific event callbacks (e.g. in case the selected atoms change). A reference to the app is held in the state, and thus can be recovered from it by any interface that needs it;
-5. the **MagresViewHeader** and the various **MVSidebar...** components handle the bulk of the user input. They can edit the state of the app only through the interfaces, of which they should only load the strictly necessary ones through the appropriate hooks.
+5. the various **MVSidebar...** components handle the bulk of the user input. The **MVModeToolbar** and the hotkeys in `src/core/hotkeys/` choose which sidebar is open, and the **MagresViewHeader** holds the model name, the advanced-mode switch, the shortcut help and the theme switch. All of them edit the state of the app only through the interfaces, of which they should only load the strictly necessary ones through the appropriate hooks.
 
 #### Structure and naming conventions
 
@@ -118,59 +118,25 @@ Care must be used because listeners could trigger an infinite loop - there is no
 
 #### Session save / restore and versioning
 
-Session persistence is implemented in `src/core/store/session.js`. A session document is a plain JSON object (`.mvsession` file) containing all serialisable Redux state, the raw source text of every loaded model, the camera orientation, and the atom selection.
+Session persistence lives in `src/core/store/session.js`. A session document is a plain JSON object (a `.mvsession` file, or the autosave copy in localStorage) with these top-level fields: `version`, `activeModel`, `models` (raw source text and load parameters of every loaded model), `settings` (the serialisable Redux state), `atomRefs` and `selections` (atoms saved as crystLabel strings), and `camera`. See ADR-0001 for what a session is meant to capture.
 
 **Format version**
 
-Every session document carries a `version` integer field. The current version is held in the `SESSION_VERSION` constant at the top of `session.js`. On load, documents newer than the running app are rejected with a clear error; older documents are walked forward through a migration table.
+The current version is the `SESSION_VERSION` constant at the top of `session.js`, now 1. There is no migration pipeline: `parseSessionDocument` rejects any file whose version differs from the running app's, with an error naming both versions. Unknown keys in `settings` are ignored on restore.
 
 **Adding new serialisable state**
 
-Most of the time — when you add a new plain-value (string / number / boolean / plain object) key to any `initial<Name>State` — no action is required. `serializeSettings` automatically includes every state key that is not in `NON_SERIALIZABLE_KEYS`. Old session files simply won't have the key, so Redux falls back to the initial state value, which is the correct default behaviour.
+Most of the time, adding a plain-value (string, number, boolean or plain object) key to an `initial<Name>State` needs no action. `serializeSettings` includes every state key that is not in `NON_SERIALIZABLE_KEYS`. Old session files lack the key, so Redux falls back to the initial value.
 
-Add the new key to `NON_SERIALIZABLE_KEYS` only if it holds a live object, a `ModelView` instance, or anything else that cannot be round-tripped through `JSON.stringify`.
+Add the key to `NON_SERIALIZABLE_KEYS` when it holds a live object, a `ModelView` instance, a computed value that a listener rebuilds, or anything else `JSON.stringify` cannot round-trip. Atoms are the usual case: save them as crystLabel strings in `atomRefs` and resolve them again in `AppInterface.restoreSession()`.
 
-**Bumping the version (breaking changes only)**
+**Changing the format**
 
-Bump `SESSION_VERSION` only when old session files would be silently misinterpreted without an active data transformation — for example if a key is renamed, its type changes, or the `models` / `camera` structure is restructured. Do **not** bump the version just because new keys were added.
-
-Steps:
-
-1. Increment `SESSION_VERSION` in `session.js`.
-2. Add a migration function to the `migrations` object in `parseSessionDocument`, keyed by the *old* version number:
-
-```js
-const migrations = {
-    2: (doc) => {
-        // example: rename old_key → new_key in settings
-        const { old_key, ...rest } = doc.settings;
-        return {
-            ...doc,
-            version: 3,
-            settings: { ...rest, new_key: old_key ?? defaultValue },
-        };
-    },
-};
-```
-
-Each migration receives the document at version `n` and must return it at version `n + 1`. The loop in `parseSessionDocument` chains them automatically so a v1 file loaded into a v3 app runs migrations 1→2 then 2→3.
-
-3. Add a one-line entry to the history comment block just above `migrations`:
-
-```js
-//   v2 → v3: renamed `old_key` to `new_key` in settings.
-```
-
-**Version history**
-
-| Version | Change |
-|---------|--------|
-| 1 | Initial format |
-| 2 | Added `atomRefs` (dip/jc central atom labels) and `selections` (sel_selected crystLabels) top-level fields |
+Renaming a key, changing its type, or restructuring `models`, `camera` or the other top-level fields would make old files load wrongly. Bump `SESSION_VERSION` in that case. Old files are then rejected rather than migrated. If that becomes too costly, a migration step keyed by the old version can be added to `parseSessionDocument`; an earlier implementation was removed in `b561722` and can be recovered from `f4a30fb`.
 
 #### Working against a locally-linked crystvis-js
 
-The Euler feature is co-developed with `@ccp-nc/crystvis-js`. During that work the dependency is a local link (`"@ccp-nc/crystvis-js": "file:../crystvis-js"` in `package.json`), and `vite.config.js` sets `resolve.preserveSymlinks: true` and dedupes `three` and `lodash` so the linked source and the app share single copies.
+Features that need unreleased crystvis-js changes (the Euler feature did) are developed against a local link: `"@ccp-nc/crystvis-js": "file:../crystvis-js"` in `package.json`, instead of the published version range. `vite.config.js` sets `resolve.preserveSymlinks: true` and dedupes `mathjs`, `three` and `lodash` so the linked source and the app share single copies.
 
 Vite pre-bundles dependencies (including the linked crystvis and its many CommonJS deps such as `mendeleev`, `load-bmfont`, `layout-bmfont-text`) into `node_modules/.vite`. That cache does **not** refresh automatically when the linked source changes, so edits to crystvis appear to have no effect until the cache is rebuilt. Do **not** try to fix this by adding crystvis to `optimizeDeps.exclude`: that stops its CommonJS deps being converted to ESM and the browser then throws `does not provide an export named 'default'`.
 
