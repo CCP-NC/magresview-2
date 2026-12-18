@@ -114,3 +114,47 @@
 .mv-merge-banner-failed {
   border-color: var(--err-color-2);
 }
+
+/* ── Remote payload banner ───────────────────────────────────────────────── */
+.mv-remote-banner {
+  position: fixed;
+  bottom: 2em;
+  left: calc(var(--sidebar-width) + 2em);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.75em 1.25em;
+  background-color: var(--bkg-color-1);
+  border: 1px solid var(--mid-color-1);
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+}
+
+.mv-restore-banner ~ .mv-remote-banner,
+.mv-merge-banner ~ .mv-remote-banner {
+  bottom: 6em;
+}
+
+.mv-restore-banner ~ .mv-merge-banner ~ .mv-remote-banner {
+  bottom: 10em;
+}
+
+.mv-remote-banner-text {
+  color: var(--fwd-color-2);
+  font-size: 0.9em;
+  margin-right: 0.25em;
+}
+
+.mv-remote-banner-loading {
+  border-color: var(--efg-color-2, #0080ff);
+}
+
+.mv-remote-banner-success {
+  border-color: var(--ok-color-2, #00cc22);
+}
+
+.mv-remote-banner-error {
+  border-color: var(--err-color-2, #cc2200);
+}
+

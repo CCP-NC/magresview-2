@@ -43,6 +43,7 @@ import MVSidebarFiles from './sidebars/MVSidebarFiles';
 import MVPlot1D from './plot/MVPlot1D';
 import { loadAutosavedSession, clearAutosavedSession } from './store/session';
 import MVButton from '../controls/MVButton';
+import { useRemoteLoader } from './remote/useRemoteLoader';
 
 function MagresViewPage() {
 
@@ -56,6 +57,8 @@ function MagresViewPage() {
     let eulint = useEulerInterface();
     let jcint  = useJCoupInterface();
     let msint = useMSInterface();
+
+    const { remoteStatus, clearRemoteStatus } = useRemoteLoader(appint);
 
     const appRef = useRef(appint);
     const pageRef = useRef(null);
@@ -226,6 +229,14 @@ function MagresViewPage() {
                     <MVButton onClick={() => appint.dismissMergePrompt()}>
                         { appint.mergePrompt.error ? 'Dismiss' : 'Keep separate' }
                     </MVButton>
+                </div>
+            )}
+            { remoteStatus && (
+                <div className={'mv-remote-banner mv-remote-banner-' + remoteStatus.status}>
+                    <span className='mv-remote-banner-text'>{remoteStatus.message}</span>
+                    { remoteStatus.status !== 'loading' && (
+                        <MVButton onClick={clearRemoteStatus}>Dismiss</MVButton>
+                    )}
                 </div>
             )}
             { /* Modals */ }
